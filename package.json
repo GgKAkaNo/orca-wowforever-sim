@@ -1,0 +1,51 @@
+{
+  "name": "wowforever-sim",
+  "version": "0.1.0",
+  "description": "WoW Forever (魔兽世界无限服) DPS simulation MCP server wrapping wowsimcli, plus an Agent Skill for Orca.",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "wowforever-sim-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "data",
+    "scripts",
+    "skills",
+    "plugin.json",
+    "mcp_config.json",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "test": "npm run build && node --test \"dist/**/*.test.js\"",
+    "ensure-engine": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ensure-wowsimcli.ps1",
+    "build:catalog": "node scripts/build-catalog.mjs",
+    "check:catalog": "node scripts/build-catalog.mjs --check",
+    "orca:validate": "orca plugin validate ./orca-panel --json",
+    "orca:test": "orca plugin test ./orca-panel --json",
+    "orca:check": "orca plugin check ./orca-panel --json"
+  },
+  "keywords": [
+    "wow",
+    "wowforever",
+    "wowsims",
+    "simulation",
+    "mcp",
+    "dps",
+    "paladin"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

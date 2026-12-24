@@ -1,0 +1,15 @@
+{
+  "name": "wowforever-sim",
+  "version": "0.1.0",
+  "description": "WoW Forever (魔兽世界无限服) DPS simulation MCP server, Skill, shared item catalog and native Orca sidebar panel wrapping the local wowsimcli engine from wowsims/forever.",
+  "author": "wowforever-sim",
+  "keywords": [
+    "wowforever",
+    "wowsims",
+    "simulation",
+    "dps",
+    "mcp",
+    "paladin",
+    "retribution"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "wowforever-sim": {
+      "command": "node",
+      "args": [
+        "<PATH_TO_REPO>/dist/index.js"
+      ],
+      "env": {
+        "WOWSIMCLI_PATH": "<PATH_TO_REPO>/bin/wowsimcli.exe"
+      }
+    }
+  }
+}

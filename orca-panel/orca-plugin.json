@@ -1,0 +1,33 @@
+{
+  "manifestVersion": 2,
+  "id": "wowforever-sim",
+  "name": "无限服模拟",
+  "version": "0.1.0",
+  "description": "WoW Forever（魔兽世界无限服）DPS 模拟侧栏：配装编辑、候选对比、法术占比，并与聊天中的 MCP 工具双向同步。",
+  "engines": {
+    "orca": ">=1.4.274"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "wowforever-sim",
+        "title": "无限服模拟",
+        "icon": {
+          "path": "M14.5 17.5 3 6V3h3l11.5 11.5 M13 19l6-6 M16 16l4 4 M19 21l2-2",
+          "viewBox": "0 0 24 24",
+          "mode": "stroke"
+        },
+        "entry": "panel/index.html",
+        "ui": "html"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    }
+  ]
+}

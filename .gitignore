@@ -1,0 +1,19 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+
+# Downloaded binaries / cache (do not commit wowsimcli.exe)
+bin/
+.cache/
+*.exe
+*.zip
+
+# Logs & local overrides
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+.env.local
+mcp_config.json

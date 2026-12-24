@@ -1,0 +1,246 @@
+<!doctype html>
+<html data-ui-theme="classic">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>无限服模拟</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./themes.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="top-bar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14.5 17.5 3 6V3h3l11.5 11.5" />
+              <path d="M13 19l6-6" />
+              <path d="M16 16l4 4" />
+              <path d="M19 21l2-2" />
+            </svg>
+          </span>
+          <div class="brand-text">
+            <span class="brand-title">无限服模拟</span>
+            <span class="brand-sub">WoW Forever · wowsimcli</span>
+          </div>
+        </div>
+        <span class="sync-chip" id="sync-chip" aria-live="polite">
+          <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+          <span id="sync-text">连接中…</span>
+        </span>
+      </header>
+
+      <div class="theme-row">
+        <label class="theme-label" for="theme-select">界面风格</label>
+        <select id="theme-select" class="theme-select" aria-label="界面风格" title="切换界面风格">
+          <option value="classic">原版暖白</option>
+          <option value="rpg">暗金角色窗</option>
+          <option value="tactical">战术仪表盘</option>
+          <option value="parchment">羊皮纸手册</option>
+          <option value="bento">现代 Bento</option>
+        </select>
+      </div>
+
+      <div class="notice" id="notice" role="status" hidden>
+        <span id="notice-text"></span>
+        <button type="button" class="notice-close" id="notice-close" aria-label="关闭提示">×</button>
+      </div>
+
+      <!-- 1. Profile switcher + share-link import -->
+      <section class="card profile-card" aria-labelledby="profile-title">
+        <div class="card-head">
+          <div class="card-heading">
+            <span class="kicker">角色方案</span>
+            <h2 id="profile-title">角色配置</h2>
+          </div>
+          <div class="profile-actions">
+            <button type="button" class="ghost-btn" id="profile-new" title="新建配置">新建</button>
+            <button type="button" class="ghost-btn" id="profile-rename" title="重命名当前配置">改名</button>
+            <button type="button" class="ghost-btn danger" id="profile-delete" title="删除当前配置">删除</button>
+          </div>
+        </div>
+        <div class="profile-row">
+          <select id="profile-select" class="profile-select" aria-label="选择配置"></select>
+          <span class="profile-meta" id="profile-meta"></span>
+        </div>
+        <div class="inline-edit" id="inline-edit" hidden>
+          <input id="inline-edit-input" type="text" maxlength="60" />
+          <button type="button" class="ghost-btn" id="inline-edit-ok">确定</button>
+          <button type="button" class="ghost-btn" id="inline-edit-cancel">取消</button>
+        </div>
+        <form class="link-form" id="link-form" autocomplete="off">
+          <input
+            id="link-input"
+            type="text"
+            spellcheck="false"
+            placeholder="粘贴 wowsims.com/forever 分享链接（含 #…）后点导入"
+            aria-label="wowsims 分享链接"
+          />
+          <button type="submit" class="ghost-btn accent" id="link-import-btn">导入链接</button>
+        </form>
+      </section>
+
+      <!-- 2. DPS readout + spell breakdown -->
+      <section class="card dps-card" aria-labelledby="dps-title">
+        <div class="card-head">
+          <div class="card-heading">
+            <span class="kicker">秒伤</span>
+            <h2 id="dps-title">伤害模拟</h2>
+          </div>
+          <div class="segmented" id="iter-toggle" role="group" aria-label="模拟次数">
+            <button type="button" data-iter="1000">1000 次</button>
+            <button type="button" data-iter="25000">25000 次</button>
+          </div>
+        </div>
+
+        <div class="kpi-strip" id="kpi-strip" aria-hidden="true">
+          <div class="kpi-cell kpi-dps">
+            <small>DPS</small><strong id="kpi-dps">—</strong><span class="kpi-sub" id="kpi-dps-sub"></span>
+          </div>
+          <div class="kpi-cell kpi-hit"><small>HIT</small><strong id="kpi-hit">—</strong></div>
+          <div class="kpi-cell kpi-crit"><small>CRIT</small><strong id="kpi-crit">—</strong></div>
+          <div class="kpi-cell kpi-sp"><small>SP</small><strong id="kpi-sp">—</strong></div>
+        </div>
+
+        <div class="dps-hero">
+          <span class="dps-value" id="dps-value">—</span>
+          <span class="dps-unit">秒伤</span>
+          <span class="dps-stdev" id="dps-stdev"></span>
+        </div>
+
+        <div class="dps-meta" id="dps-meta"></div>
+
+        <button type="button" class="primary-btn" id="run-sim-btn">
+          <span class="btn-label">开始模拟</span>
+        </button>
+
+        <div class="spell-list" id="spell-list" aria-label="技能伤害占比"></div>
+        <div class="empty small" id="spell-empty">还没有模拟结果：点击「开始模拟」。</div>
+      </section>
+
+      <!-- 3. AI & candidate comparison pool -->
+      <section class="card candidates-card" aria-labelledby="candidates-title">
+        <div class="card-head">
+          <div class="card-heading">
+            <span class="kicker">AI 候选</span>
+            <h2 id="candidates-title">候选对比池</h2>
+          </div>
+          <button type="button" class="ghost-btn accent" id="run-compare-btn">一键跑对比</button>
+        </div>
+        <ul class="candidate-list" id="candidate-list"></ul>
+        <div class="empty" id="candidate-empty">还没有候选。让 AI 在聊天里推荐并推送到侧栏，或复制一个候选后点「一键跑对比」。</div>
+      </section>
+
+      <!-- 4. 17-slot gear editor -->
+      <section class="card gear-card" aria-labelledby="gear-title">
+        <div class="card-head">
+          <div class="card-heading">
+            <span class="kicker">配装</span>
+            <h2 id="gear-title">配装 · 17 部位</h2>
+          </div>
+          <span class="hint" id="gear-hint"></span>
+        </div>
+        <ul class="gear-list" id="gear-list"></ul>
+
+        <div class="picker" id="picker" hidden>
+          <div class="picker-head">
+            <strong id="picker-title">更换装备</strong>
+            <button type="button" class="notice-close" id="picker-close" aria-label="关闭">×</button>
+          </div>
+          <input
+            id="picker-search"
+            type="search"
+            spellcheck="false"
+            placeholder="搜索：英文名 / SIML / 物品 ID / 中文别名"
+            aria-label="搜索物品"
+          />
+          <div class="picker-enchant" id="picker-enchant-wrap">
+            <label for="picker-enchant">附魔</label>
+            <select id="picker-enchant"></select>
+          </div>
+          <ul class="picker-results" id="picker-results"></ul>
+        </div>
+      </section>
+
+      <!-- 5a. Character stats -->
+      <section class="card stats-card" aria-labelledby="stats-title">
+        <div class="card-head">
+          <div class="card-heading">
+            <span class="kicker">属性</span>
+            <h2 id="stats-title">属性面板</h2>
+          </div>
+          <span class="hint">装备合计 · 命中含精确天赋</span>
+        </div>
+        <div class="stat-grid" id="stat-grid"></div>
+        <div class="hit-cap" id="hit-cap">
+          <div class="hit-cap-head">
+            <span>近战命中</span>
+            <span id="hit-cap-text">—</span>
+          </div>
+          <div class="hit-cap-body">
+            <div class="hit-cap-track"><span class="hit-cap-fill" id="hit-cap-fill"></span></div>
+            <div class="hit-ring-wrap" id="hit-ring-wrap">
+              <svg class="hit-ring" viewBox="0 0 40 40" width="46" height="46" aria-hidden="true">
+                <circle class="hit-ring-track" cx="20" cy="20" r="15" fill="none" stroke-width="5"></circle>
+                <circle
+                  class="hit-ring-fill"
+                  id="hit-ring-fill"
+                  cx="20"
+                  cy="20"
+                  r="15"
+                  fill="none"
+                  stroke-width="5"
+                  stroke-linecap="round"
+                  stroke-dasharray="94.25"
+                  stroke-dashoffset="94.25"
+                  transform="rotate(-90 20 20)"
+                ></circle>
+              </svg>
+              <div class="hit-ring-info">
+                <strong id="hit-ring-value">—</strong>
+                <small id="hit-ring-sub">近战命中</small>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5b. Environment -->
+      <section class="card env-card" aria-labelledby="env-title">
+        <div class="card-head">
+          <div class="card-heading">
+            <span class="kicker">环境</span>
+            <h2 id="env-title">模拟环境</h2>
+          </div>
+        </div>
+        <div class="env-row">
+          <span class="env-label">增益模式</span>
+          <div class="segmented" id="buff-mode" role="group" aria-label="增益模式">
+            <button type="button" data-buff="raid">团队 Buff</button>
+            <button type="button" data-buff="solo">裸 Buff</button>
+          </div>
+        </div>
+        <div class="env-row">
+          <span class="env-label">战斗时长</span>
+          <div class="segmented" id="fight-duration" role="group" aria-label="战斗时长">
+            <button type="button" data-duration="60">60s</button>
+            <button type="button" data-duration="180">180s</button>
+            <button type="button" data-duration="300">300s</button>
+          </div>
+        </div>
+        <div class="env-row env-inputs">
+          <label for="iter-input">次数 <input id="iter-input" type="number" min="1" step="500" inputmode="numeric" /></label>
+          <label for="seed-input">随机种子 <input id="seed-input" type="number" min="0" step="1" inputmode="numeric" /></label>
+        </div>
+      </section>
+
+      <footer class="panel-footer">
+        <span id="footer-state"></span>
+        <span id="footer-busy"></span>
+      </footer>
+    </div>
+
+    <div id="item-tooltip" class="wow-tooltip" role="tooltip" hidden></div>
+    <script src="./app.js"></script>
+  </body>
+</html>
