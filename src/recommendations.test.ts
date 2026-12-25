@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { recommendSlotItems } from './recommendations.js';
+import { buildItemTooltip, classIdForSpec, findItemTooltipMeta } from './item-tooltip.js';
 
 test('recommendSlotItems returns P1 2H weapons (no Naxx staves or Alliance R14) for Horde Ret Paladin', () => {
   const result = recommendSlotItems({
@@ -44,4 +45,29 @@ test('recommendSlotItems matches dual-wield 1H weapons for Fury Warrior', () => 
   });
   assert.equal(result.items[0].id, 17068);
   assert.ok(!result.items.some((item) => /双手/.test(item.statsSummary)), 'no 2H weapons when dual-wielding');
+});
+
+test('recommendSlotItems excludes Druid-only chests (16504, 16549) and enforces classAllowlist', () => {
+  assert.equal(classIdForSpec('retribution_paladin'), 2);
+  assert.equal(classIdForSpec('dps_warrior'), 1);
+
+  assert.deepEqual(findItemTooltipMeta(16504).classAllowlist, [11]);
+  assert.deepEqual(findItemTooltipMeta(16549).classAllowlist, [11]);
+  assert.equal(buildItemTooltip({ itemId: 16504 })?.classesZh, '职业：德鲁伊');
+  assert.equal(buildItemTooltip({ itemId: 16549 })?.classesZh, '职业：德鲁伊');
+
+  for (const spec of ['retribution_paladin', 'dps_warrior']) {
+    const classId = classIdForSpec(spec);
+    for (const slot of ['head', 'shoulder', 'chest', 'hands', 'legs', 'feet', 'main_hand', 'ranged']) {
+      const res = recommendSlotItems({ slot, spec, race: 'undead', limit: 50 });
+      assert.ok(!res.items.some((i) => i.id === 16504), `${spec} ${slot} must not recommend 16504`);
+      assert.ok(!res.items.some((i) => i.id === 16549), `${spec} ${slot} must not recommend 16549`);
+      for (const item of res.items) {
+        const allow = findItemTooltipMeta(item.id).classAllowlist;
+        if (allow && allow.length > 0) {
+          assert.ok(allow.includes(classId!), `${spec} ${slot} item ${item.id} (${item.nameZh}) restricted to ${allow}`);
+        }
+      }
+    }
+  }
 });

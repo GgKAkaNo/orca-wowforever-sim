@@ -7,10 +7,12 @@ import type { GearSlot } from '../../dist/gear-slots.js'
 import type { ItemTooltip, ItemTooltipInput } from '../../dist/item-tooltip.js'
 import type { LastSim, SimProfile, WorkspaceState } from '../../dist/panel-state.js'
 import type { RecommendSlotResult } from '../../dist/recommendations.js'
+import type { FilterSpecialItemsInput, SpecialFilterResult, SpecialFilteredItem } from '../../dist/special-filter.js'
 import type { GearStatsSummary } from '../../dist/stats-summary.js'
 
 export type {
   CatalogSearchResult,
+  FilterSpecialItemsInput,
   GearSlot,
   GearStatsSummary,
   ItemTooltip,
@@ -18,6 +20,8 @@ export type {
   LastSim,
   RecommendSlotResult,
   SimProfile,
+  SpecialFilteredItem,
+  SpecialFilterResult,
   WorkspaceState,
 }
 
@@ -96,6 +100,7 @@ declare module 'orca' {
     'sim.importLink': { input: ImportLinkInput; output: PanelStateResult }
     'sim.searchCatalog': { input: SearchCatalogInput; output: CatalogSearchResult }
     'sim.recommendSlotItems': { input: RecommendSlotItemsInput; output: RecommendSlotResult }
+    'sim.filterSpecialItems': { input: FilterSpecialItemsInput; output: SpecialFilterResult }
     'sim.getItemTooltip': { input: ItemTooltipInput; output: ItemTooltip | null }
     'sim.equipItem': { input: EquipItemInput; output: PanelStateResult }
     'sim.updateEnvironment': { input: UpdateEnvironmentInput; output: PanelStateResult }

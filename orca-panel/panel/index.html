@@ -162,6 +162,52 @@
         </div>
       </section>
 
+      <!-- 4b. Terrain / enemy-race special gear filter -->
+      <section class="card special-card" aria-labelledby="special-title">
+        <div class="card-head">
+          <div class="card-heading">
+            <span class="kicker">特色筛选</span>
+            <h2 id="special-title">地形 / 种族筛选</h2>
+          </div>
+          <span class="hint" id="special-count">—</span>
+        </div>
+        <div class="special-controls">
+          <div class="special-row">
+            <div class="segmented" id="special-mode" role="group" aria-label="筛选模式">
+              <button type="button" data-special-mode="area" class="is-active" aria-pressed="true">按地形</button>
+              <button type="button" data-special-mode="mob" aria-pressed="false">按种族</button>
+            </div>
+            <select id="special-type-select" class="special-type-select" aria-label="选择地形或种族"></select>
+          </div>
+          <div class="special-row">
+            <div class="segmented special-slot-group" id="special-slot-group" role="group" aria-label="装备类型">
+              <button type="button" data-slot-group="all" class="is-active" aria-pressed="true">全部</button>
+              <button type="button" data-slot-group="weapon" aria-pressed="false">武器</button>
+              <button type="button" data-slot-group="trinket" aria-pressed="false">饰品</button>
+              <button type="button" data-slot-group="armor" aria-pressed="false">防具</button>
+            </div>
+          </div>
+          <input
+            id="special-query"
+            class="special-query"
+            type="search"
+            spellcheck="false"
+            placeholder="过滤当前结果：名称 / 来源 / 加成"
+            aria-label="过滤特色装备结果"
+          />
+          <div class="special-row special-toggles">
+            <label class="special-toggle" for="special-include-effects">
+              <input type="checkbox" id="special-include-effects" checked /> 含特效说明
+            </label>
+            <label class="special-toggle" for="special-hide-faction">
+              <input type="checkbox" id="special-hide-faction" /> 仅看当前阵营
+            </label>
+          </div>
+        </div>
+        <ul class="special-results" id="special-results" aria-label="特色装备筛选结果"></ul>
+        <div class="empty small" id="special-empty" hidden>没有符合条件的特色装备。</div>
+      </section>
+
       <!-- 5a. Character stats -->
       <section class="card stats-card" aria-labelledby="stats-title">
         <div class="card-head">

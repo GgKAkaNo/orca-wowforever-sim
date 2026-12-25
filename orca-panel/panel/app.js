@@ -91,6 +91,15 @@
     pickerEnchantWrap: byId("picker-enchant-wrap"),
     pickerEnchant: byId("picker-enchant"),
     pickerResults: byId("picker-results"),
+    specialCount: byId("special-count"),
+    specialMode: byId("special-mode"),
+    specialTypeSelect: byId("special-type-select"),
+    specialSlotGroup: byId("special-slot-group"),
+    specialQuery: byId("special-query"),
+    specialIncludeEffects: byId("special-include-effects"),
+    specialHideFaction: byId("special-hide-faction"),
+    specialResults: byId("special-results"),
+    specialEmpty: byId("special-empty"),
     statGrid: byId("stat-grid"),
     hitCap: byId("hit-cap"),
     hitCapText: byId("hit-cap-text"),
@@ -123,6 +132,21 @@
   let tooltipToken = 0;
   let tooltipTarget = null;
   let tooltipGearSig = "";
+  const special = {
+    mode: "area",
+    areaType: 1,
+    mobType: 8,
+    slotGroup: "all",
+    includeEffectMatches: true,
+    hideWrongFaction: false,
+    query: "",
+    result: null,
+    error: "",
+    token: 0,
+    timer: null,
+    started: false,
+    race: "",
+  };
 
   function byId(id) {
     const node = document.getElementById(id);
@@ -268,6 +292,7 @@
     renderDps();
     renderCandidates();
     renderGear();
+    renderSpecial();
     renderStats();
     renderKpi();
     renderEnv();
@@ -585,6 +610,7 @@
       els.profileRename,
       els.profileDelete,
       ...els.candidateList.querySelectorAll("button[data-candidate-action]"),
+      ...els.specialResults.querySelectorAll("button[data-special-action]"),
     ]) {
       control.disabled = disabled;
     }
@@ -749,7 +775,8 @@
 
   // ---------- WoW item hover tooltip ----------
 
-  const TOOLTIP_TARGET_SELECTOR = ".gear-row[data-item], .candidate-item[data-item], .picker-result[data-item]";
+  const TOOLTIP_TARGET_SELECTOR =
+    ".gear-row[data-item], .candidate-item[data-item], .picker-result[data-item], .special-item[data-item]";
 
   function gearSignature() {
     if (!activeProfile || !activeProfile.gear) return "";
@@ -841,15 +868,27 @@
       const s = section();
       for (const text of data.equipLines) line(s, text, "wt-green");
     }
+    if (Array.isArray(data.areaLines) && data.areaLines.length > 0) {
+      const s = section();
+      for (const text of data.areaLines) line(s, text, "wt-area");
+    }
+    if (Array.isArray(data.effectDetails) && data.effectDetails.length > 0) {
+      const s = section();
+      for (const text of data.effectDetails) line(s, text, "wt-effect-desc");
+    }
     if (data.setLine) {
       const s = section();
       line(s, data.setLine, "wt-set");
     }
-    if (data.reqLvl) {
+    if (data.reqLvl || data.classesZh) {
       const s = section();
-      line(s, `需要等级 ${data.reqLvl}`, "wt-white");
+      if (data.classesZh) line(s, data.classesZh, "wt-white");
+      if (data.reqLvl) line(s, `需要等级 ${data.reqLvl}`, "wt-white");
     }
-    if (data.sourceText) {
+    if (Array.isArray(data.sourceLines) && data.sourceLines.length > 0) {
+      const s = section();
+      for (const text of data.sourceLines) line(s, text, "wt-source");
+    } else if (data.sourceText) {
       const s = section();
       line(s, data.sourceText, "wt-source");
     }
@@ -915,6 +954,218 @@
     renderTooltip(data);
     els.itemTooltip.hidden = false;
     positionTooltip(el);
+  }
+
+  // ---------- terrain / enemy-race special filter ----------
+
+  function specialPayload() {
+    const payload = {
+      mode: special.mode,
+      slotGroup: special.slotGroup,
+      includeEffectMatches: Boolean(special.includeEffectMatches),
+      hideWrongFaction: Boolean(special.hideWrongFaction),
+    };
+    if (special.mode === "area") payload.areaType = Number(special.areaType) || 0;
+    else payload.mobType = Number(special.mobType) || 0;
+    const query = String(special.query || "").trim();
+    if (query) payload.query = query;
+    return payload;
+  }
+
+  async function loadSpecialFilter() {
+    if (special.timer) {
+      window.clearTimeout(special.timer);
+      special.timer = null;
+    }
+    special.token += 1;
+    const token = special.token;
+    special.race = activeProfile && activeProfile.race ? String(activeProfile.race) : "";
+    try {
+      const result = await request("sim.filterSpecialItems", specialPayload(), { timeoutMs: 30000 });
+      if (token !== special.token) return;
+      special.result = result && Array.isArray(result.items) ? result : null;
+      special.error = "";
+      renderSpecialControls();
+      renderSpecialOptions();
+      renderSpecialResults();
+    } catch (error) {
+      if (token !== special.token) return;
+      special.result = null;
+      special.error = errorText(error);
+      renderSpecialOptions();
+      renderSpecialResults();
+    }
+  }
+
+  function renderSpecialControls() {
+    for (const button of els.specialMode.querySelectorAll("button[data-special-mode]")) {
+      const active = button.dataset.specialMode === special.mode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    for (const button of els.specialSlotGroup.querySelectorAll("button[data-slot-group]")) {
+      const active = button.dataset.slotGroup === special.slotGroup;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    els.specialIncludeEffects.checked = Boolean(special.includeEffectMatches);
+    els.specialHideFaction.checked = Boolean(special.hideWrongFaction);
+  }
+
+  function renderSpecialOptions() {
+    const result = special.result;
+    const options =
+      special.mode === "area"
+        ? result && Array.isArray(result.areaOptions)
+          ? result.areaOptions
+          : []
+        : result && Array.isArray(result.mobOptions)
+          ? result.mobOptions
+          : [];
+    const selected = special.mode === "area" ? Number(special.areaType) || 0 : Number(special.mobType) || 0;
+    els.specialTypeSelect.textContent = "";
+    const all = h("option", null, special.mode === "area" ? "全部地形" : "全部种族");
+    all.value = "0";
+    els.specialTypeSelect.appendChild(all);
+    for (const option of options) {
+      const node = h("option", null, `${option.labelZh} (${option.count})`);
+      node.value = String(option.id);
+      els.specialTypeSelect.appendChild(node);
+    }
+    els.specialTypeSelect.value = options.length > 0 ? String(selected) : "0";
+  }
+
+  function renderSpecialResults() {
+    els.specialResults.textContent = "";
+    const result = special.result;
+    if (!result) {
+      els.specialCount.textContent = "—";
+      if (special.error) {
+        els.specialEmpty.hidden = false;
+        els.specialEmpty.textContent = special.error;
+      } else {
+        els.specialEmpty.hidden = true;
+      }
+      return;
+    }
+    const items = Array.isArray(result.items) ? result.items : [];
+    const total = Number(result.total) || 0;
+    els.specialCount.textContent = items.length < total ? `${items.length}/${total} 件` : `${total} 件`;
+    els.specialEmpty.hidden = items.length > 0;
+    if (items.length === 0) {
+      els.specialEmpty.textContent = String(special.query || "").trim()
+        ? "没有符合当前过滤条件的装备。"
+        : "没有符合条件的特色装备。";
+      return;
+    }
+    for (const item of items) {
+      const li = h("li", "special-item");
+      li.tabIndex = 0;
+      li.dataset.itemId = String(item.id);
+      li.dataset.item = item.item || "";
+      li.dataset.slot = item.slot || "";
+      if (typeof item.quality === "number") li.dataset.quality = String(item.quality);
+
+      const main = h("div", "special-item-main");
+      const top = h("div", "special-item-top");
+      top.appendChild(h("span", "special-item-name", item.nameZh || item.name || "装备"));
+      top.appendChild(
+        h("span", "special-item-meta", `${item.slotLabelZh || item.slot || ""} · ilvl ${item.ilvl ?? 0}`)
+      );
+      main.appendChild(top);
+
+      const badgeRow = h("div", "special-item-badges");
+      for (const badge of Array.isArray(item.badges) ? item.badges : []) {
+        badgeRow.appendChild(h("span", badge === "特效" ? "special-badge is-effect" : "special-badge", badge));
+      }
+      if (item.factionTag) {
+        badgeRow.appendChild(h("span", "special-badge is-faction", item.factionTag));
+      }
+      if (badgeRow.childNodes.length > 0) main.appendChild(badgeRow);
+      if (item.summary) main.appendChild(h("div", "special-item-summary", item.summary));
+      if (item.sourceDetail) main.appendChild(h("div", "special-item-source", `来源：${item.sourceDetail}`));
+      li.appendChild(main);
+
+      const actions = h("div", "special-item-actions");
+      const equip = h("button", "ghost-btn accent", "试穿");
+      equip.type = "button";
+      equip.dataset.specialAction = "equip";
+      equip.dataset.id = String(item.id);
+      const candidate = h("button", "ghost-btn", "加入候选");
+      candidate.type = "button";
+      candidate.dataset.specialAction = "candidate";
+      candidate.dataset.id = String(item.id);
+      actions.appendChild(equip);
+      actions.appendChild(candidate);
+      li.appendChild(actions);
+      els.specialResults.appendChild(li);
+    }
+  }
+
+  function renderSpecial() {
+    renderSpecialControls();
+    const race = activeProfile && activeProfile.race ? String(activeProfile.race) : "";
+    if (!special.started || special.race !== race) {
+      special.started = true;
+      special.race = race;
+      void loadSpecialFilter();
+      return;
+    }
+    renderSpecialOptions();
+    renderSpecialResults();
+  }
+
+  function concreteSlotFor(specialSlot) {
+    const gear = (activeProfile && activeProfile.gear) || {};
+    const occupied = (slot) => Boolean(gear[slot] && gear[slot].item);
+    const slot = String(specialSlot || "");
+    if (slot === "trinket1" || slot === "trinket2") return slot;
+    if (slot === "trinket") return occupied("trinket1") ? "trinket2" : "trinket1";
+    if (slot === "finger1" || slot === "finger2") return slot;
+    if (slot === "finger") return occupied("finger1") ? "finger2" : "finger1";
+    if (slot === "weapon" || slot === "unknown" || slot === "") {
+      return occupied("main_hand") ? "off_hand" : "main_hand";
+    }
+    return slot;
+  }
+
+  function specialItemById(id) {
+    const key = String(id || "");
+    if (!key || !special.result || !Array.isArray(special.result.items)) return null;
+    return special.result.items.find((item) => String(item.id) === key) || null;
+  }
+
+  function onSpecialAction(action, item, button) {
+    const slot = concreteSlotFor(item.slot);
+    const label = item.nameZh || item.name || "装备";
+    const gear = (activeProfile && activeProfile.gear) || {};
+    const existing = gear[slot] || {};
+    if (action === "equip") {
+      button.textContent = "试穿中…";
+      void withBusy("equip", async () => {
+        const payload = await request("sim.equipItem", {
+          slot,
+          item: item.item,
+          itemId: item.id,
+          enchant: existing.enchant || null,
+        });
+        showNotice(`已试穿：${label} → ${SLOT_LABELS[slot] || slot}`);
+        return payload;
+      }).finally(() => {
+        if (special.result) renderSpecialResults();
+      });
+    } else if (action === "candidate") {
+      button.textContent = "添加中…";
+      void withBusy("candidate", async () => {
+        const candidate = { label, slot, item: item.item, itemId: item.id, source: "特色筛选" };
+        if (existing.enchant) candidate.enchant = existing.enchant;
+        const payload = await request("sim.manageCandidate", { op: "add", candidate });
+        showNotice(`已加入候选：${label}（${SLOT_LABELS[slot] || slot}）`);
+        return payload;
+      }).finally(() => {
+        if (special.result) renderSpecialResults();
+      });
+    }
   }
 
   // ---------- actions ----------
@@ -1107,6 +1358,64 @@
       const button = event.target.closest("button[data-index]");
       if (!button) return;
       void onEquipPicked(Number(button.dataset.index));
+    });
+
+    els.specialMode.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-special-mode]");
+      if (!button) return;
+      const mode = button.dataset.specialMode;
+      if ((mode !== "area" && mode !== "mob") || mode === special.mode) return;
+      special.mode = mode;
+      if (mode === "area") special.areaType = 1;
+      else special.mobType = 8;
+      renderSpecialControls();
+      void loadSpecialFilter();
+    });
+
+    els.specialTypeSelect.addEventListener("change", () => {
+      const raw = Number(els.specialTypeSelect.value);
+      const id = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+      if (special.mode === "area") special.areaType = id;
+      else special.mobType = id;
+      void loadSpecialFilter();
+    });
+
+    els.specialSlotGroup.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-slot-group]");
+      if (!button) return;
+      const group = button.dataset.slotGroup || "all";
+      if (group === special.slotGroup) return;
+      special.slotGroup = group;
+      renderSpecialControls();
+      void loadSpecialFilter();
+    });
+
+    els.specialQuery.addEventListener("input", () => {
+      special.query = els.specialQuery.value;
+      if (special.timer) window.clearTimeout(special.timer);
+      special.timer = window.setTimeout(() => {
+        special.timer = null;
+        void loadSpecialFilter();
+      }, 220);
+    });
+
+    els.specialIncludeEffects.addEventListener("change", () => {
+      special.includeEffectMatches = Boolean(els.specialIncludeEffects.checked);
+      void loadSpecialFilter();
+    });
+
+    els.specialHideFaction.addEventListener("change", () => {
+      special.hideWrongFaction = Boolean(els.specialHideFaction.checked);
+      void loadSpecialFilter();
+    });
+
+    els.specialResults.addEventListener("click", (event) => {
+      if (busy) return;
+      const button = event.target.closest("button[data-special-action]");
+      if (!button) return;
+      const item = specialItemById(button.dataset.id);
+      if (!item) return;
+      onSpecialAction(button.dataset.specialAction || "", item, button);
     });
 
     els.buffMode.addEventListener("click", (event) => {

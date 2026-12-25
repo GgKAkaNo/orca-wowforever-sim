@@ -25,6 +25,7 @@ const CACHE_DIR = path.resolve(process.env.WOWSIM_CACHE_DIR || path.join(ROOT, '
 const ZH_ITEM_NAMES_PATH = path.join(CACHE_DIR, 'zhCN-ItemNames.lua');
 const EN_ITEM_NAMES_PATH = path.join(CACHE_DIR, 'enUS-ItemNames.lua');
 const OVERRIDES_PATH = path.join(ROOT, 'data', 'zh-cn-overrides.json');
+const ZH_SOURCES_PATH = path.join(ROOT, 'data', 'zh-cn-sources.json');
 const CHECK = process.argv.includes('--check');
 
 // Stat enum indexes (proto/common.proto) -> [short Chinese label, key].
@@ -135,7 +136,59 @@ function statsSummary(stats) {
   return parts.join(' ');
 }
 
-function sourceSummary(item, db) {
+/** db.json has a few NPC names with stray trailing spaces or literal \" escapes. */
+function normalizeSourceName(name) {
+  return String(name ?? '').trim().replace(/\\"/g, '"');
+}
+
+/** data/zh-cn-sources.json — committed zhCN dictionary for zones, factions, NPCs and quests. */
+function loadZhSourceDictionary() {
+  const empty = { zones: {}, factions: {}, npcs: {}, quests: {} };
+  if (!fs.existsSync(ZH_SOURCES_PATH)) return empty;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(ZH_SOURCES_PATH, 'utf8'));
+    return {
+      zones: parsed.zones || {},
+      factions: parsed.factions || {},
+      npcs: parsed.npcs || {},
+      quests: parsed.quests || {},
+    };
+  } catch (error) {
+    console.warn(`[build-catalog] cannot read ${ZH_SOURCES_PATH}: ${error.message}`);
+    return empty;
+  }
+}
+
+/** zhCN name for an upstream zone/faction/NPC/quest name (undefined when unknown). */
+function zhSourceName(dict, name) {
+  if (!name) return undefined;
+  if (dict?.[name]) return dict[name];
+  const normalized = normalizeSourceName(name);
+  if (dict?.[normalized]) return dict[normalized];
+  const trimmed = String(name).trim();
+  if (dict?.[trimmed]) return dict[trimmed];
+  return undefined;
+}
+
+/** zhCN name with English fallback for newly added upstream entities. */
+function localizeSourceName(dict, name) {
+  return zhSourceName(dict, name) ?? name;
+}
+
+const DROP_OTHER_NAME_ZH = {
+  'World Drop': '世界掉落',
+  Trash: '小怪',
+  'Multiple NPCs': '多名 NPC',
+  'Arena Treasure Chest': '竞技场宝箱',
+  "Captain's Chest": '船长的箱子',
+  'Cache of the Warden': '守望者宝箱',
+  'Council of Thorns': '荆棘议会',
+  "Del'lynar's Effects": '德尔利纳的遗物',
+  'Ravasaur Hunters': '暴掠龙猎人',
+  "Sothos and Jarien's Heirlooms": '索索斯与贾里恩的传家宝',
+};
+
+function sourceSummary(item, db, zhSources) {
   const sources = Array.isArray(item.sources) ? item.sources : [];
   if (sources.length === 0) return '';
   const first = sources[0] || {};
@@ -143,11 +196,15 @@ function sourceSummary(item, db) {
     const npc = db.npcs?.[first.drop.npcId];
     const zone = db.zones?.[first.drop.zoneId];
     const where = zone?.name || (npc?.zoneId ? db.zones?.[npc.zoneId]?.name : '') || '';
-    return where ? `掉落·${where}` : '掉落';
+    const whereZh = where ? localizeSourceName(zhSources?.zones, where) : '';
+    return whereZh ? `掉落·${whereZh}` : '掉落';
   }
   if (first.crafted) return '制造';
   if (first.quest) return '任务';
-  if (first.soldBy) return first.soldBy.npcName ? `商人·${first.soldBy.npcName}` : '商人';
+  if (first.soldBy) {
+    const npcName = first.soldBy.npcName ? localizeSourceName(zhSources?.npcs, first.soldBy.npcName) : '';
+    return npcName ? `商人·${npcName}` : '商人';
+  }
   if (first.pvp) return 'PvP';
   if (first.rep) return '声望';
   const kind = Object.keys(first)[0];
@@ -203,11 +260,78 @@ function stripRankSuffix(name) {
   return String(name || '').replace(/\s*\(\d+\)\s*$/, '').trim();
 }
 
-function effectsFromItem(item) {
+// ---------------------------------------------------------------------------
+// tooltips.json spell descriptions (spells[spellId].d)
+// `.d` is a list of strings and dynamic token objects, e.g.
+//   {"abs":true,"n":{"fx":{"b":105,"c":8,"k":"dmg"}},"p":0}  -> "105"
+//   {"abs":true,"n":{"a":[{"fx":{"b":31}},5],"o":"*"},"p":0} -> "155"
+// ---------------------------------------------------------------------------
+
+function fmtDescNumber(value, precision) {
+  if (!Number.isFinite(value)) return '';
+  const p = Number.isFinite(precision) && precision > 0 ? Math.min(6, Math.trunc(precision)) : 0;
+  return p === 0 ? String(Math.round(value)) : String(Number(value.toFixed(p)));
+}
+
+function evalDescNumber(node) {
+  if (typeof node === 'number') return node;
+  if (!node || typeof node !== 'object') return NaN;
+  if (node.fx && typeof node.fx.b === 'number') return node.fx.b;
+  if (Array.isArray(node.a) && typeof node.o === 'string') {
+    const left = evalDescNumber(node.a[0]);
+    const right = evalDescNumber(node.a[1]);
+    if (node.o === '*') return left * right;
+    if (node.o === '+') return left + right;
+    if (node.o === '-') return left - right;
+    if (node.o === '/') return right === 0 ? NaN : left / right;
+  }
+  return NaN;
+}
+
+/** Flatten one `.d` node into plain text; unparseable tokens become '' (never "[object Object]"). */
+function evalDescNode(node) {
+  if (node === null || node === undefined) return '';
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number') return fmtDescNumber(node, 0);
+  if (typeof node === 'boolean') return '';
+  if (Array.isArray(node)) return node.map(evalDescNode).join('');
+  if (typeof node !== 'object') return '';
+  if (Array.isArray(node.a) && typeof node.o === 'string') {
+    const value = evalDescNumber(node);
+    return Number.isFinite(value) ? fmtDescNumber(node.abs ? Math.abs(value) : value, node.p) : '';
+  }
+  if (node.fx && typeof node.fx === 'object' && typeof node.fx.b === 'number') {
+    return fmtDescNumber(node.abs ? Math.abs(node.fx.b) : node.fx.b, node.p);
+  }
+  if (typeof node.n === 'number') return fmtDescNumber(node.abs ? Math.abs(node.n) : node.n, node.p);
+  if (node.n !== undefined) {
+    const text = evalDescNode(node.n);
+    if (text) return text;
+  }
+  // Class-conditional branches: prefer the generic "then" text, else the "else" text.
+  if (node.if !== undefined && node.y !== undefined) return evalDescNode(node.y);
+  return '';
+}
+
+function renderTooltipDescription(desc) {
+  if (desc === null || desc === undefined) return '';
+  const parts = Array.isArray(desc) ? desc : [desc];
+  return parts
+    .map(evalDescNode)
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function effectsFromItem(item, spellDescs) {
   const out = [];
   for (const effect of item.itemEffects || []) {
     const rec = {};
-    if (typeof effect.buffId === 'number') rec.buffId = effect.buffId;
+    if (typeof effect.buffId === 'number') {
+      rec.buffId = effect.buffId;
+      const desc = spellDescs?.get(effect.buffId);
+      if (desc) rec.desc = desc;
+    }
     const clean = stripRankSuffix(effect.buffName);
     if (clean) rec.buffName = clean;
     if (typeof effect.effectDurationMs === 'number' && effect.effectDurationMs > 0) {
@@ -243,46 +367,143 @@ function mobTypeStatsFromScaling(scaling) {
   return out.length > 0 ? out : undefined;
 }
 
-function dropSourceText(drop, npcById, zoneById) {
+/** scalingOptions[0].areaStats -> compact [{areaType, stats}] (zero stats omitted). */
+function areaStatsFromScaling(scaling) {
+  const out = [];
+  for (const entry of scaling?.areaStats || []) {
+    const stats = normalizeStatArray(entry?.unitStats?.stats);
+    if (!stats || entry?.areaType === undefined) continue;
+    out.push({ areaType: entry.areaType, stats });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function dropSourceText(drop, npcById, zoneById, zhSources) {
   const npc = drop.npcId !== undefined ? npcById.get(drop.npcId) : undefined;
   const zone =
     (drop.zoneId !== undefined ? zoneById.get(drop.zoneId) : undefined) ??
     (npc?.zoneId !== undefined ? zoneById.get(npc.zoneId) : undefined);
-  let name = npc?.name || '';
+  let name = npc?.name ? localizeSourceName(zhSources?.npcs, npc.name) : '';
   if (!name) {
-    if (drop.otherName === 'World Drop') name = '世界掉落';
-    else if (drop.otherName === 'Trash') name = '小怪';
-    else if (drop.otherName === 'Multiple NPCs') name = '多名 NPC';
-    else if (drop.otherName) name = String(drop.otherName);
+    if (drop.otherName) name = DROP_OTHER_NAME_ZH[drop.otherName] || String(drop.otherName);
   }
-  if (zone && name) return `${zone.name} · ${name}`;
-  return zone?.name || name || '掉落';
+  const zoneName = zone?.name ? localizeSourceName(zhSources?.zones, zone.name) : '';
+  if (zoneName && name) return `${zoneName} · ${name}`;
+  return zoneName || name || '掉落';
 }
 
-/** "Blackrock Spire · The Beast" / "商人 · Mokvar" / "制造" / "任务" ... */
-function sourceDetailFor(item, npcById, zoneById) {
+/** "黑石塔 · 比斯巨兽" / "商人 · 莫克瓦尔" / "制造" / "任务" ... */
+function sourceDetailFor(item, npcById, zoneById, zhSources) {
   const details = [];
   const add = (text) => {
     if (text && !details.includes(text)) details.push(text);
   };
   for (const source of item.sources || []) {
-    if (source.drop) add(dropSourceText(source.drop, npcById, zoneById));
+    if (source.drop) add(dropSourceText(source.drop, npcById, zoneById, zhSources));
     else if (source.crafted) add('制造');
     else if (source.quest) add('任务');
-    else if (source.soldBy) add(source.soldBy.npcName ? `商人 · ${source.soldBy.npcName}` : '商人');
+    else if (source.soldBy) {
+      add(source.soldBy.npcName ? `商人 · ${localizeSourceName(zhSources?.npcs, source.soldBy.npcName)}` : '商人');
+    }
     else if (source.pvp) add('PvP');
     else if (source.rep) add('声望');
   }
   return details.length > 0 ? details.slice(0, 3).join(' / ') : undefined;
 }
 
+const PROFESSION_ZH = {
+  1: '炼金术',
+  2: '锻造',
+  3: '附魔',
+  4: '工程学',
+  5: '草药学',
+  6: '铭文',
+  8: '制皮',
+  9: '采矿',
+  10: '剥皮',
+  11: '裁缝',
+};
+
+const REP_LEVEL_ZH = {
+  4: '中立',
+  5: '友善',
+  6: '尊敬',
+  7: '崇敬',
+  8: '崇拜',
+};
+
+const FACTION_ZH = {
+  1: '联盟',
+  2: '部落',
+};
+
+const DIFFICULTY_ZH = {
+  1: '地下城',
+  2: '团队副本',
+};
+
+/** Rich per-source lines for tooltip display (drop + dungeon/raid tag, full quest name/id/zone/faction, craft profession, rep level, vendor city/faction). */
+function sourceLinesFor(item, npcById, zoneById, factionById, zhSources) {
+  const lines = [];
+  const add = (text) => {
+    if (text && !lines.includes(text)) lines.push(text);
+  };
+  for (const source of item.sources || []) {
+    if (source.drop) {
+      const base = dropSourceText(source.drop, npcById, zoneById, zhSources);
+      const diff = DIFFICULTY_ZH[source.drop.difficulty];
+      add(diff ? `掉落：${base}（${diff}）` : `掉落：${base}`);
+    } else if (source.quest) {
+      const q = source.quest;
+      const meta = [];
+      if (FACTION_ZH[q.faction]) meta.push(FACTION_ZH[q.faction]);
+      const zoneRaw = q.zoneId !== undefined ? zoneById.get(q.zoneId)?.name : undefined;
+      const zone = zoneRaw ? localizeSourceName(zhSources?.zones, zoneRaw) : undefined;
+      if (zone) meta.push(zone);
+      const title = q.name ? localizeSourceName(zhSources?.quests, q.name) : '任务';
+      const idTag = typeof q.id === 'number' && q.id > 0 ? ` #${q.id}` : '';
+      const suffix = meta.length > 0 ? `（${meta.join(' · ')}）` : '';
+      add(`任务：${title}${idTag}${suffix}`);
+    } else if (source.crafted) {
+      const prof = PROFESSION_ZH[source.crafted.profession];
+      add(prof ? `制造（${prof}）` : '制造');
+    } else if (source.soldBy) {
+      const s = source.soldBy;
+      const meta = [];
+      if (FACTION_ZH[s.faction]) meta.push(FACTION_ZH[s.faction]);
+      const zoneRaw = s.zoneId !== undefined ? zoneById.get(s.zoneId)?.name : undefined;
+      const zone = zoneRaw ? localizeSourceName(zhSources?.zones, zoneRaw) : undefined;
+      if (zone) meta.push(zone);
+      const npc = s.npcName ? localizeSourceName(zhSources?.npcs, s.npcName) : '商人';
+      const suffix = meta.length > 0 ? `（${meta.join(' · ')}）` : '';
+      add(`商人：${npc}${suffix}`);
+    } else if (source.rep) {
+      const r = source.rep;
+      const factionRaw = r.repFactionId !== undefined ? factionById.get(r.repFactionId)?.name : undefined;
+      const faction = factionRaw ? localizeSourceName(zhSources?.factions, factionRaw) : undefined;
+      const level = REP_LEVEL_ZH[r.repLevel];
+      if (faction && level) add(`声望：${faction}（${level}）`);
+      else if (faction) add(`声望：${faction}`);
+      else if (level) add(`声望（${level}）`);
+      else add('声望');
+    } else if (source.pvp) {
+      add('PvP 奖励');
+    }
+  }
+  return lines.length > 0 ? lines.slice(0, 4) : undefined;
+}
+
 /**
  * Extra tooltip metadata not already stored in data/items-index.json.
  * Kept compact: only fields that exist on the item are written.
  */
-function tooltipMetaFor(item, scaling, dbMaps, setSizes) {
+function tooltipMetaFor(item, scaling, dbMaps, setSizes, spellDescs, tooltipSpellIdsByItem, zhSources) {
   const meta = {};
   if (typeof item.reqLvl === 'number' && item.reqLvl > 0) meta.reqLvl = item.reqLvl;
+  if (Array.isArray(item.classAllowlist)) {
+    const allowed = [...new Set(item.classAllowlist.filter((c) => Number.isInteger(c) && c > 0))].sort((a, b) => a - b);
+    if (allowed.length > 0) meta.classAllowlist = allowed;
+  }
   if (item.bindType === 1 || item.bindType === 2 || item.bindType === 3) meta.bindType = item.bindType;
   if (item.armorType) meta.armorType = item.armorType;
   if (item.weaponType) meta.weaponType = item.weaponType;
@@ -300,12 +521,38 @@ function tooltipMetaFor(item, scaling, dbMaps, setSizes) {
     const total = setSizes.get(item.setId);
     if (typeof total === 'number' && total > 0) meta.setTotal = total;
   }
-  const effects = effectsFromItem(item);
+  // Terrain / biome bonuses (AreaType enum: 1 Forest and Grassland … 17 Winter).
+  if (Array.isArray(item.areaTypes)) {
+    const areaTypes = item.areaTypes.filter((type) => Number.isInteger(type) && type > 0);
+    if (areaTypes.length > 0) meta.areaTypes = areaTypes;
+  }
+  const areaStats = areaStatsFromScaling(scaling);
+  if (areaStats) meta.areaStats = areaStats;
+  const effects = effectsFromItem(item, spellDescs);
   if (effects) meta.effects = effects;
+  // Full tooltip descriptions from tooltips.items[id].e that aren't already on effects[].desc.
+  const effectDescTexts = new Set((effects || []).map((effect) => effect.desc).filter(Boolean));
+  const effectDescs = [];
+  for (const spellId of tooltipSpellIdsByItem?.get(item.id) || []) {
+    const text = spellDescs?.get(spellId);
+    if (!text || effectDescTexts.has(text)) continue;
+    effectDescTexts.add(text);
+    effectDescs.push(text);
+  }
+  if (effectDescs.length > 0) meta.effectDescs = effectDescs;
   const mobTypeStats = mobTypeStatsFromScaling(scaling);
   if (mobTypeStats) meta.mobTypeStats = mobTypeStats;
-  const sourceDetail = sourceDetailFor(item, dbMaps.npcById, dbMaps.zoneById);
+  const sourceDetail = sourceDetailFor(item, dbMaps.npcById, dbMaps.zoneById, zhSources);
   if (sourceDetail) meta.sourceDetail = sourceDetail;
+  const sourceLines = sourceLinesFor(item, dbMaps.npcById, dbMaps.zoneById, dbMaps.factionById, zhSources);
+  if (sourceLines) meta.sourceLines = sourceLines;
+  // Single-faction source (quest / vendor): Faction enum 1 = Alliance, 2 = Horde.
+  const factions = new Set();
+  for (const source of item.sources || []) {
+    if (source.quest && (source.quest.faction === 1 || source.quest.faction === 2)) factions.add(source.quest.faction);
+    if (source.soldBy && (source.soldBy.faction === 1 || source.soldBy.faction === 2)) factions.add(source.soldBy.faction);
+  }
+  if (factions.size === 1) meta.faction = [...factions][0];
   return meta;
 }
 
@@ -452,15 +699,32 @@ function main() {
   const db = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
   const names = JSON.parse(fs.readFileSync(NAMES_PATH, 'utf8'));
   const zh = loadZhSources(readPreviousCatalog());
+  const zhSources = loadZhSourceDictionary();
   const missingZh = [];
 
-  // Set sizes (how many pieces make a set) come from the tooltip set definition.
+  // wowsims/forever tooltips.json (MIT): set sizes, spell descriptions and per-item effect spells.
   const setSizes = new Map();
+  const spellDescs = new Map();
+  const tooltipSpellIdsByItem = new Map();
   if (fs.existsSync(TOOLTIPS_SOURCE_PATH)) {
     try {
       const tooltips = JSON.parse(fs.readFileSync(TOOLTIPS_SOURCE_PATH, 'utf8'));
       for (const [id, set] of Object.entries(tooltips.sets || {})) {
         if (Array.isArray(set?.p)) setSizes.set(Number(id), set.p.length);
+      }
+      for (const [id, spell] of Object.entries(tooltips.spells || {})) {
+        if (!spell || spell.d === undefined) continue;
+        const text = renderTooltipDescription(spell.d);
+        if (text) spellDescs.set(Number(id), text);
+      }
+      for (const [id, entry] of Object.entries(tooltips.items || {})) {
+        if (!Array.isArray(entry?.e)) continue;
+        const spellIds = [];
+        for (const effect of entry.e) {
+          const spellId = Array.isArray(effect) ? effect[1] : undefined;
+          if (typeof spellId === 'number') spellIds.push(spellId);
+        }
+        if (spellIds.length > 0) tooltipSpellIdsByItem.set(Number(id), spellIds);
       }
     } catch (error) {
       console.warn(`[build-catalog] cannot read ${TOOLTIPS_SOURCE_PATH}: ${error.message}`);
@@ -469,6 +733,7 @@ function main() {
   const dbMaps = {
     npcById: new Map((Array.isArray(db.npcs) ? db.npcs : []).map((npc) => [npc.id, npc])),
     zoneById: new Map((Array.isArray(db.zones) ? db.zones : []).map((zone) => [zone.id, zone])),
+    factionById: new Map((Array.isArray(db.factions) ? db.factions : []).map((faction) => [faction.id, faction])),
   };
 
   const simlNameById = new Map();
@@ -495,13 +760,16 @@ function main() {
       ilvl: scaling.ilvl || item.reqLvl || 0,
       quality: item.quality || 0,
       statsSummary: itemSummary(item, scaling),
-      source: sourceSummary(item, db),
+      source: sourceSummary(item, db, zhSources),
     };
     // Only store `slots` when the item fits more (or other) slots than `slot` names.
     if (slots.length !== 1 || slots[0] !== record.slot) record.slots = slots;
     if (stats) record.stats = stats;
     items.push(record);
-    tooltipMetaById.set(item.id, tooltipMetaFor(item, scaling, dbMaps, setSizes));
+    tooltipMetaById.set(
+      item.id,
+      tooltipMetaFor(item, scaling, dbMaps, setSizes, spellDescs, tooltipSpellIdsByItem, zhSources),
+    );
   }
   items.sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
   // Tooltip entries follow the same order as items-index.json (sorted by English name).

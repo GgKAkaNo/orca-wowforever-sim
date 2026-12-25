@@ -1065,6 +1065,205 @@ h2 {
   }
 }
 
+/* ---------- terrain / enemy-race special gear filter ---------- */
+
+.special-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.special-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.special-row .segmented {
+  flex: 0 0 auto;
+}
+
+.special-slot-group {
+  flex-wrap: wrap;
+}
+
+.special-type-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  font-size: 11px;
+}
+
+.special-query {
+  flex: 1 1 auto;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+.special-toggles {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.special-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.special-toggle input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.special-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow: auto;
+}
+
+.special-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 8px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-sub);
+  background: var(--surface);
+  padding: 7px 8px 7px 9px;
+  outline: none;
+}
+
+.special-item:hover {
+  background: var(--surface-raised);
+  border-color: var(--accent-ring);
+}
+
+.special-item:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.special-item[data-quality="2"] {
+  border-left-color: #16a34a;
+}
+
+.special-item[data-quality="3"] {
+  border-left-color: #2563eb;
+}
+
+.special-item[data-quality="4"] {
+  border-left-color: #9333ea;
+}
+
+.special-item[data-quality="5"] {
+  border-left-color: #ea580c;
+}
+
+.special-item-main {
+  flex: 1 1 150px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.special-item-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.special-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.special-item-meta {
+  flex: 0 0 auto;
+  color: var(--text-tertiary);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.special-item-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.special-badge {
+  font-size: 9px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.special-badge.is-effect {
+  border-color: var(--accent-ring);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.special-badge.is-faction {
+  border-color: rgba(37, 99, 235, 0.35);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.special-item-summary {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.special-item-source {
+  color: var(--text-tertiary);
+  font-size: 9.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.special-item-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  align-self: center;
+  margin-left: auto;
+}
+
+.special-item-actions .ghost-btn {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  font-size: 10px;
+}
+
 /* ---------- WoW item hover tooltip ----------
    Fixed, pointer-transparent, authentic dark obsidian Blizzard tooltip look
    across all five panel themes (classic / rpg / tactical / parchment / bento). */
@@ -1219,6 +1418,25 @@ h2 {
 .wow-tooltip .wt-source {
   color: #9d9688;
   font-size: 10.5px;
+}
+
+/* Terrain / biome bonuses (areaStats / areaTypes) — pops on the obsidian tooltip. */
+.wow-tooltip .wt-area {
+  color: #6ee7b7;
+  text-shadow: 0 0 8px rgba(110, 231, 183, 0.22);
+}
+
+/* Full effect descriptions (tooltips.json spells[].d) — indented muted green. */
+.wow-tooltip .wt-effect-desc {
+  padding-left: 8px;
+  border-left: 2px solid rgba(167, 243, 208, 0.28);
+  color: #a7f3d0;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.wow-tooltip .wt-effect-desc + .wt-effect-desc {
+  margin-top: 3px;
 }
 
 /* Keyboard focus target for candidate cards (they show the same item tooltip). */

@@ -17,6 +17,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { searchCatalog } from '../../dist/catalog.js'
 import { buildItemTooltip } from '../../dist/item-tooltip.js'
 import { recommendSlotItems } from '../../dist/recommendations.js'
+import { filterSpecialItems } from '../../dist/special-filter.js'
 import {
   activeProfile,
   addCandidates,
@@ -42,6 +43,7 @@ import { InputValidationError } from '../../dist/validation.js'
 import type {
   CandidateDraft,
   EquipItemInput,
+  FilterSpecialItemsInput,
   ManageCandidateInput,
   ManageProfileInput,
   PanelStateResult,
@@ -144,6 +146,25 @@ export default function activate(orca: OrcaWorkerApi): void {
         currentItem: current?.item || undefined,
         limit: input?.limit,
       })
+    } catch (error) {
+      throw wrapError(error)
+    }
+  })
+
+  orca.panels.handle('sim.filterSpecialItems', async (input) => {
+    try {
+      const profile = activeProfile(loadState())
+      const action = (input ?? {}) as FilterSpecialItemsInput
+      const request: FilterSpecialItemsInput = { mode: action.mode }
+      if (action.areaType !== undefined) request.areaType = action.areaType
+      if (action.mobType !== undefined) request.mobType = action.mobType
+      if (action.slotGroup !== undefined) request.slotGroup = action.slotGroup
+      if (action.includeEffectMatches !== undefined) request.includeEffectMatches = action.includeEffectMatches
+      if (action.hideWrongFaction !== undefined) request.hideWrongFaction = action.hideWrongFaction
+      if (action.hideWrongFaction === true) request.race = profile.race
+      if (action.query !== undefined) request.query = action.query
+      if (action.limit !== undefined) request.limit = action.limit
+      return filterSpecialItems(request)
     } catch (error) {
       throw wrapError(error)
     }

@@ -22,6 +22,16 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+function hasExplicitUndefined(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasExplicitUndefined)
+  if (value && typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>).some(
+      ([, entry]) => entry === undefined || hasExplicitUndefined(entry)
+    )
+  }
+  return false
+}
+
 test('sim.loadState returns the seeded default Retribution Paladin profile', async () => {
   freshState()
   const worker = await mountWorker(main)
@@ -92,7 +102,7 @@ test('sim.getItemTooltip builds localized tooltips with live set counts', async 
   assert.equal(willow?.weapon?.dps, 53.9)
   assert.equal(willow?.equipLines?.[0], '击中时可能：横扫重锤（约 2.1 PPM）')
   assert.equal(willow?.enchantZh, '附魔：武器 - 十字军')
-  assert.equal(willow?.sourceText, '来源：Blackrock Spire · The Beast')
+  assert.equal(willow?.sourceText, '来源：黑石塔 · 比斯巨兽')
 
   // The seeded profile wears six Soulforge pieces -> 魂铸护甲 (6/8).
   const chest = await worker.request('sim.getItemTooltip', { itemId: 226973 })
@@ -217,6 +227,97 @@ test('sim.recommendSlotItems returns P1 spec-aware recommendations with current 
   assert.equal(rec.items[0].tag, '当前')
   assert.equal(rec.items[0].id, 647) // Destiny in the seeded default profile
   assert.ok(rec.items.every((item) => item.ilvl <= 75))
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('sim.filterSpecialItems filters terrain items without classifying 12930 as 森林与草地', async () => {
+  freshState()
+  const worker = await mountWorker(main)
+
+  const forest = await worker.request('sim.filterSpecialItems', { mode: 'area', areaType: 1, limit: 200 })
+  const forestIds = forest.items.map((item) => item.id)
+  assert.equal(forest.mode, 'area')
+  assert.ok(forestIds.includes(19120), 'expected 19120 卫兵队长符文 in 森林与草地')
+  assert.ok(forestIds.includes(270225), 'expected 270225 守卫队长的宝石 in 森林与草地')
+  assert.ok(!forestIds.includes(12930), '12930 石楠之环 must not be in 森林与草地')
+  assert.equal(forest.areaOptions.length, 17)
+  assert.equal(forest.mobOptions.length, 8)
+  assert.equal(forest.areaOptions[0].labelZh, '森林与草地')
+
+  const swamp = await worker.request('sim.filterSpecialItems', { mode: 'area', areaType: 5, limit: 200 })
+  assert.ok(
+    swamp.items.some((item) => item.id === 12930),
+    'expected 12930 石楠之环 in 沼泽'
+  )
+
+  assert.ok(!hasExplicitUndefined(forest))
+  assert.ok(!hasExplicitUndefined(swamp))
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('sim.filterSpecialItems filters mob types, slot groups and faction using the active profile race', async () => {
+  freshState()
+  const worker = await mountWorker(main)
+
+  const undead = await worker.request('sim.filterSpecialItems', { mode: 'mob', mobType: 8, limit: 200 })
+  assert.equal(undead.mode, 'mob')
+  assert.equal(undead.items.find((item) => item.id === 6695)?.matchKind, 'stat')
+  const rotcleaver = undead.items.find((item) => item.id === 278217)
+  assert.equal(rotcleaver?.matchKind, 'effect')
+  assert.ok(rotcleaver?.badges.includes('特效'))
+  assert.ok(undead.mobOptions[7].labelZh === '亡灵' && undead.mobOptions[7].count > 0)
+
+  const weapons = await worker.request('sim.filterSpecialItems', {
+    mode: 'mob',
+    mobType: 8,
+    slotGroup: 'weapon',
+    limit: 200,
+  })
+  assert.ok(weapons.items.length > 0)
+  for (const item of weapons.items) {
+    assert.ok(['main_hand', 'off_hand', 'ranged', 'weapon'].includes(item.slot), `${item.id} slot ${item.slot}`)
+  }
+  assert.ok(weapons.items.some((item) => item.id === 278217))
+
+  const trinkets = await worker.request('sim.filterSpecialItems', {
+    mode: 'area',
+    areaType: 1,
+    slotGroup: 'trinket',
+    limit: 200,
+  })
+  assert.ok(trinkets.items.length > 0)
+  for (const item of trinkets.items) assert.equal(item.slot, 'trinket')
+
+  const armor = await worker.request('sim.filterSpecialItems', {
+    mode: 'area',
+    areaType: 1,
+    slotGroup: 'armor',
+    limit: 200,
+  })
+  assert.ok(armor.items.length > 0)
+  for (const item of armor.items) {
+    assert.ok(!['trinket', 'main_hand', 'off_hand', 'ranged', 'weapon'].includes(item.slot), `${item.id} slot ${item.slot}`)
+  }
+
+  // Seeded profile is human (Alliance): Alliance quest rewards stay, Horde ones are hidden.
+  const faction = await worker.request('sim.filterSpecialItems', {
+    mode: 'area',
+    areaType: 1,
+    hideWrongFaction: true,
+    limit: 200,
+  })
+  const factionIds = faction.items.map((item) => item.id)
+  assert.ok(factionIds.includes(270275))
+  assert.ok(!factionIds.includes(19120))
+  assert.ok(!factionIds.includes(270225))
+
+  // Orca IPC rejects explicit undefined values — every returned object must be JSON-clean.
+  for (const result of [undead, weapons, trinkets, armor, faction]) {
+    assert.ok(!hasExplicitUndefined(result), 'returned JSON object contains an explicit undefined property')
+    assert.ok(!JSON.stringify(result).includes('undefined'))
+  }
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })

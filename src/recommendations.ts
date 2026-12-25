@@ -8,7 +8,8 @@
  * boosts so the top picks immediately show realistic BiS / near-BiS options.
  */
 import { expandSlotFilter, itemSlots, loadCatalog, type CatalogItem } from './catalog.js';
-import { findItemTooltipMeta, type ItemTooltipMeta } from './item-tooltip.js';
+import { factionOf, isWrongFaction } from './faction.js';
+import { classIdForSpec, findItemTooltipMeta, type ItemTooltipMeta } from './item-tooltip.js';
 
 export interface RecommendSlotInput {
   slot: string;
@@ -35,14 +36,6 @@ export interface RecommendSlotResult {
   items: RecommendedItem[];
 }
 
-const HORDE_RACES = new Set(['orc', 'undead', 'tauren', 'troll', 'blood_elf']);
-const ALLIANCE_RACES = new Set(['human', 'dwarf', 'night_elf', 'gnome']);
-
-const ALLIANCE_ONLY_RE =
-  /\b(grand_marshal|field_marshal|marshal|commander|lieutenant_commander|knight_captain|knight_lieutenant|sergeant_major|master_sergeant|alliance|stormwind|ironforge|darnassus)\b/i;
-const HORDE_ONLY_RE =
-  /\b(high_warlord|warlord|general|lieutenant_general|champion|centurion|legionnaire|blood_guard|stone_guard|first_sergeant|horde|orgrimmar|undercity|thunder_bluff)\b/i;
-
 /** Class-specific set/item name tokens we should exclude for other classes. */
 const WRONG_CLASS_SETS_FOR_PALADIN =
   /Bonescythe|Dreadnaught|Cryptstalker|Earthshatterer|Dreamwalker|Frostfire|Plagueheart|Faith|Bloodfang|Dragonstalker|Nemesis|Netherwind|Stormrage|Ten Storms|Transcendence|Wrath|Darkmantle|Shadowcraft|Beaststalker|Beastmaster|Wildheart|Feralheart|Magister|Sorcerer|Devout|Virtuous|Dreadmist|Deathmist|Elements|Five Thunders|Heroism|Valor/i;
@@ -50,8 +43,8 @@ const WRONG_CLASS_SETS_FOR_PALADIN =
 const WRONG_CLASS_SETS_FOR_WARRIOR =
   /Bonescythe|Cryptstalker|Earthshatterer|Dreamwalker|Frostfire|Plagueheart|Faith|Redemption|Judgement|Lawbringer|Soulforge|Lightforge|Justice|Bloodfang|Dragonstalker|Nemesis|Netherwind|Stormrage|Ten Storms|Transcendence|Beaststalker|Beastmaster|Wildheart|Feralheart|Magister|Sorcerer|Devout|Virtuous|Dreadmist|Deathmist|Elements|Five Thunders/i;
 
-/** Exclude later-phase raids so P1 recommendations stay realistic. */
-const FUTURE_RAID_RE = /Blackwing Lair|Ahn'Qiraj|Naxxramas/i;
+/** Exclude later-phase raids so P1 recommendations stay realistic (matches English and localized zhCN names). */
+const FUTURE_RAID_RE = /Blackwing Lair|Ahn'Qiraj|Naxxramas|黑翼之巢|安其拉|纳克萨玛斯/i;
 
 /**
  * Curated WoW Forever P1 BiS / near-BiS bonuses so well-known raid, PvP, and
@@ -79,8 +72,6 @@ const CURATED_BONUS: Record<string, Record<number, number>> = {
     226973: 40, // 魂铸胸甲
     252484: 45, // 木喉外套
     278452: 50, // 负重战甲
-    16549: 55, // 督军的龙皮锁甲
-    16504: 38, // 军团士兵的龙皮胸甲
     11726: 35, // 野蛮角斗士链甲
     278509: 42, // 无光天空外衣
     278314: 42, // 黑暗长者之链
@@ -109,22 +100,8 @@ const CURATED_BONUS: Record<string, Record<number, number>> = {
   },
 };
 
-function factionOf(race?: string): 'horde' | 'alliance' | 'any' {
-  const key = (race ?? '').trim().toLowerCase();
-  if (HORDE_RACES.has(key)) return 'horde';
-  if (ALLIANCE_RACES.has(key)) return 'alliance';
-  return 'any';
-}
-
 function statMap(item: CatalogItem): Record<string, number> {
   return item.stats ?? {};
-}
-
-function isWrongFaction(item: CatalogItem, faction: 'horde' | 'alliance' | 'any'): boolean {
-  if (faction === 'any') return false;
-  const hay = `${item.simlName ?? ''} ${item.name}`;
-  if (faction === 'horde') return ALLIANCE_ONLY_RE.test(hay);
-  return HORDE_ONLY_RE.test(hay);
 }
 
 function isEligibleForSpec(
@@ -161,6 +138,12 @@ function isEligibleForSpec(
       Boolean(meta.weaponSpeed) ||
       Boolean(meta.effects && meta.effects.length > 0);
     if (!hasOffense) return false;
+  }
+
+  // Enforce hard class restrictions from wowsims/forever's classAllowlist.
+  const classId = classIdForSpec(spec);
+  if (classId !== undefined && Array.isArray(meta.classAllowlist) && meta.classAllowlist.length > 0) {
+    if (!meta.classAllowlist.includes(classId)) return false;
   }
 
   if (meta.setName) {
