@@ -1,5 +1,7 @@
 # wowforever-sim — WoW Forever (魔兽世界无限服) DPS simulation MCP + Skill plugin
 
+English | [简体中文](README.zh-CN.md)
+
 Local Orca / Antigravity / Codex plugin that wraps the open-source
 [`wowsims/forever`](https://github.com/wowsims/forever) `wowsimcli` engine so an
 AI assistant can run DPS simulations, decode share links, and compare weapons /
